@@ -10,6 +10,7 @@ from .config import settings
 from .models import Input,Plan,Question,Result
 from .data import sample,select
 from .statistics import analyze,interpret
+from . import public,live
 from . import simulation,research,news,reports,external
 
 from pathlib import Path
@@ -45,6 +46,11 @@ async def invalid(request,exc):
     return failure("요청 값을 확인하세요 · "+", ".join(str(e["loc"][-1]) for e in exc.errors()))
 
 
+@app.exception_handler(public.ServiceError)
+async def unavailable(request,exc):
+    return failure(str(exc),503)
+
+
 @app.exception_handler(ValueError)
 async def bad_value(request,exc):
     return failure(str(exc))
@@ -57,6 +63,13 @@ async def mode(request:Request,call_next):
     error=external.status_error(m)
     if request.method!="OPTIONS" and path.startswith("/api/v1/") and not path.endswith(("/status","/health","/mcp/tools","/mcp/execute")):
         if error:return failure(error,503)
+        if m=="live" and path.startswith(("/api/v1/research/", "/api/v1/simulations/", "/api/v1/newsroom/", "/api/v1/synthetic/analyze")):
+            return failure("이 기능은 DEMO 전용입니다. X-Demo: 1로 별도 요청하세요.",503)
+        if m=="live" and path.startswith("/api/v1/verification/"):
+            if not request.client or request.client.host not in {"127.0.0.1","::1"}:
+                return failure("진위여부는 로컬에서만 조회할 수 있습니다.",403)
+            if request.headers.get("origin") not in {None,settings.frontend_url,str(request.base_url).rstrip("/")}:
+                return failure("허용되지 않은 출처입니다.",403)
     try:return await call_next(request)
     except Exception:return failure("처리 실패 · 입력 조건과 서버 환경을 확인하세요.",500)
 
@@ -67,25 +80,73 @@ def health()->dict[str,str]:return {"status":"ok"}
 
 @api.get("/config/status")
 def status(request:Request)->dict[str,str]:
+    if request.state.mode=="live":
+        missing=[]
+        for service in public.SERVICES:
+            try:public.connection(service)
+            except public.ServiceError:missing.append(service)
+        return {"mode":"live","month":settings.ts_month,"openai":"on" if settings.live_openai else "off",
+                "error":("설정 확인 필요 " + ", ".join(missing)) if missing else ""}
     return {"mode":request.state.mode,"error":external.status_error(request.state.mode)}
 
 
 @api.get("/statistics/summary")
 @api.get("/statistics/regions")
 @api.get("/statistics/drivers")
-def drivers(f:Annotated[Plan,Query()])->Result:return analyze(f)
+async def drivers(f:Annotated[Plan,Query()],request:Request)->Result:
+    return await statistic(f,request)
+
+
+async def statistic(plan,request):
+    if request.state.mode=="live":
+        return await live.analyze(plan)
+    return await run_in_threadpool(analyze,plan)
 
 
 @api.get("/statistics/accidents")
-def accidents(f:Annotated[Input,Query()])->Result:return analyze(Plan(**f.model_dump(),metric="인명사고 건수"))
+async def accidents(f:Annotated[Input,Query()],request:Request)->Result:
+    return await statistic(Plan(**f.model_dump(),metric="인명사고 건수"),request)
 
 
 @api.get("/statistics/violations")
-def violations(f:Annotated[Input,Query()])->Result:return analyze(Plan(**f.model_dump(),metric="위반 경험자"))
+async def violations(f:Annotated[Input,Query()],request:Request)->Result:
+    metric="위반 건수" if request.state.mode=="live" else "위반 경험자"
+    return await statistic(Plan(**f.model_dump(),metric=metric),request)
+
+
+@api.get("/ts/statistics/{operation}")
+async def raw_stats(operation:public.OPERATIONS,request:Request,
+                    statsYm:Annotated[str|None,Query(pattern=r"^20[0-9]{2}(0[1-9]|1[0-2])$")]=None,
+                    pageNo:Annotated[int,Query(ge=1)]=1,numOfRows:Annotated[int,Query(ge=1,le=1000)]=20,
+                    stdgCtpvCd:Annotated[str|None,Query(pattern="^[0-9]{2}$")]=None,
+                    tpbizCd:Annotated[str|None,Query(pattern="^[0-9]{3}$")]=None)->dict:
+    if request.state.mode!="live":
+        return failure("공단 원자료는 LIVE에서만 조회합니다.",503)
+    params={k:v for k,v in {"stdgCtpvCd":stdgCtpvCd,"tpbizCd":tpbizCd}.items() if v}
+    return await public.fetch("stats",operation,statsYm=statsYm or settings.ts_month,
+                              pageNo=pageNo,numOfRows=numOfRows,**params)
 
 
 async def answer(q,mode):
     p=interpret(q)
+    if mode=="live":
+        if "위반" in q.question and p.metric=="위반 경험자" and "경험" not in q.question:
+            p.metric="위반 건수"
+        for job in public.JOBS:
+            if job in q.question and len(job)>len(p.job):
+                p.job=job
+        if "전남광주" in q.question:
+            p.regions=[r for r in p.regions if r not in ("전남","광주")]+["전남광주"]
+        if "위반 경험" in q.question:
+            raise ValueError("위반 경험자 중복을 제거할 수 없습니다. 위반 건수로 조회하세요.")
+        result=await live.analyze(p)
+        if settings.live_openai and result.metrics["지표값"] != "-":
+            try:
+                result.insights.append(await external.explain(result))
+                result.tools.append("OpenAI 해석")
+            except ValueError as exc:
+                result.insights.append(str(exc))
+        return result
     if mode=="hybrid":
         ai=await external.plan(q)
         p.metric,p.group=ai.metric,ai.group
@@ -128,7 +189,9 @@ async def execute(f:research.Study,request:Request)->Result:
 
 
 @api.get("/synthetic/columns")
-def columns()->list[dict]:
+def columns(request:Request)->list[dict]:
+    if request.state.mode=="live":
+        return [{"이름":v,"설명":k,"유형":"수치" if k.endswith(("Cnt","Nocs")) else "범주"} for k,v in public.SYNTH_COLUMNS.items()]
     d=sample()
     desc="업체소재지 업종 만_나이 나이구간 운전경력(년) 경력구간 인명사고경험 인명사고건수 사상자인원 위반경험 대표위반 교육이수 검사수검 면허종류 신규유입".split()
     return [{"이름":k,"설명":s,"유형":"수치" if d[k].dtype.kind in "ifu" else "범주","결측":int(d[k].isna().sum())} for k,s in zip(d,desc)]
@@ -137,14 +200,18 @@ def columns()->list[dict]:
 class PreviewPage(BaseModel):
     rows:list[dict]
     total:int
+    baseMonth:str|None=None
+    dataType:str="DEMO"
 
 
 class Preview(Input):
-    page:int=Query(1,ge=1,le=10000)
+    page:int=Query(1,ge=1,le=1000000)
 
 
 @api.get("/synthetic/preview")
-def preview(f:Annotated[Preview,Query()])->PreviewPage:
+async def preview(f:Annotated[Preview,Query()],request:Request)->PreviewPage:
+    if request.state.mode=="live":
+        return PreviewPage(**await public.preview(f))
     d=select(f)
     return PreviewPage(rows=d.iloc[(f.page-1)*20:f.page*20].to_dict("records"),total=len(d))
 
@@ -173,7 +240,14 @@ class Person(BaseModel):
 
 @api.post("/verification/exam")
 @api.post("/verification/education")
-def verification(f:Person,request:Request)->dict[str,str]:
+async def verification(f:Person|public.Identity,request:Request)->dict[str,str]:
+    if request.state.mode=="live":
+        if not isinstance(f,public.Identity):
+            raise ValueError("LIVE 조회에는 name, brdt, srchYmd, crtfctNo가 필요합니다.")
+        result=await public.verify(f,request.url.path.endswith("exam"))
+        return JSONResponse(result,headers={"Cache-Control":"no-store"})
+    if not isinstance(f,Person):
+        raise ValueError("DEMO는 sample만 사용하세요.")
     if f.sample==4:return {"result":"조회 오류"}
     if f.sample==3:return {"result":"확인 불가"}
     exam=request.url.path.endswith("exam")

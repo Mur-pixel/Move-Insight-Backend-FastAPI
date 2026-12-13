@@ -17,8 +17,9 @@ class TestDemo(unittest.TestCase):
 
     def test_routes(self):
         self.assertEqual(client.get("/docs").status_code,200)
-        self.assertEqual(len(app.openapi()["paths"]),26)
+        self.assertEqual(len(app.openapi()["paths"]),27)
         for path in app.openapi()["paths"]:
+            if path.startswith("/api/v1/ts/"):continue
             if "get" in app.openapi()["paths"][path]:
                 self.assertEqual(client.get(path).status_code,200,path)
 
@@ -50,7 +51,7 @@ class TestDemo(unittest.TestCase):
         with patch.object(settings,"app_mode","hybrid"),patch.object(settings,"openai_api_key",""):
             self.assertEqual(TestClient(app).get(url+"/statistics/drivers").status_code,503)
             self.assertEqual(client.get(url+"/statistics/drivers").status_code,200)
-        with patch.object(settings,"app_mode","live"):
+        with patch.multiple(settings,app_mode="live",ts_stats_api_key="",ts_api_service_key=""):
             self.assertEqual(TestClient(app).post(url+"/chat",json={"question":"택시"}).status_code,503)
         self.assertEqual(client.post(url+"/mcp/execute",json={"name":"unknown"}).status_code,422)
         self.assertEqual(self.post("/mcp/execute",name="demo.statistics")["dataType"],"DEMO")

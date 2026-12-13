@@ -658,6 +658,154 @@
         }
       }
     },
+    "/api/v1/ts/statistics/{operation}": {
+      "get": {
+        "summary": "Raw Stats",
+        "operationId": "raw_stats_api_v1_ts_statistics__operation__get",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "getBsnsCrrStats",
+                "getTrfAcdntStats",
+                "getTrfAcdntCsltsStats",
+                "getLwrgVltnTypeStats",
+                "getLcnsQlfcAdmdspStats",
+                "getAptudInspStats",
+                "getSttyEduStats",
+                "getBizVhclRegStats",
+                "getMnpwMvmnStats",
+                "getRstHrSbmsnStats",
+                "getAvgAgeStats"
+              ],
+              "type": "string",
+              "title": "Operation"
+            }
+          },
+          {
+            "name": "statsYm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^20[0-9]{2}(0[1-9]|1[0-2])$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Statsym"
+            }
+          },
+          {
+            "name": "pageNo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Pageno"
+            }
+          },
+          {
+            "name": "numOfRows",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 20,
+              "title": "Numofrows"
+            }
+          },
+          {
+            "name": "stdgCtpvCd",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]{2}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stdgctpvcd"
+            }
+          },
+          {
+            "name": "tpbizCd",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]{3}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tpbizcd"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Raw Stats Api V1 Ts Statistics  Operation  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/chat": {
       "post": {
         "summary": "Chat",
@@ -1106,7 +1254,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 10000,
+              "maximum": 1000000,
               "minimum": 1,
               "default": 1,
               "title": "Page"
@@ -1569,7 +1717,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Person"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Person"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Identity"
+                  }
+                ],
+                "title": "F"
               }
             }
           },
@@ -1631,7 +1787,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Person"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Person"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Identity"
+                  }
+                ],
+                "title": "F"
               }
             }
           },
@@ -1928,6 +2092,41 @@
         ],
         "title": "FactCheck"
       },
+      "Identity": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "brdt": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "title": "Brdt"
+          },
+          "srchYmd": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "title": "Srchymd"
+          },
+          "crtfctNo": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Crtfctno"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "brdt",
+          "srchYmd",
+          "crtfctNo"
+        ],
+        "title": "Identity"
+      },
       "Person": {
         "properties": {
           "sample": {
@@ -2003,6 +2202,22 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "baseMonth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basemonth"
+          },
+          "dataType": {
+            "type": "string",
+            "title": "Datatype",
+            "default": "DEMO"
           }
         },
         "type": "object",

@@ -1,6 +1,5 @@
 import re
 from contextlib import asynccontextmanager
-import httpx
 from pydantic import BaseModel,Field
 from .config import settings as cfg
 from .models import Plan,REGIONS,JOBS
@@ -8,7 +7,6 @@ from .statistics import METRICS
 
 
 def status_error(mode):
-    if mode=="live":return "LIVE 데이터 매핑 미설정 · 승인된 명세가 필요합니다."
     if mode=="hybrid" and not (cfg.openai_api_key and cfg.openai_model):return "OpenAI 키와 모델을 설정하세요."
     return ""
 
@@ -27,7 +25,9 @@ async def completion(schema,instruction,data):
             parsed=response.choices[0].message.parsed
             if parsed is None:raise ValueError()
             return parsed
-    except Exception:
+    except Exception as exc:
+        if getattr(exc, "code", None) in {"credit_balance_exhausted", "insufficient_quota"}:
+            raise ValueError("OpenAI API 잔액 또는 사용 한도를 확인하세요.") from None
         raise ValueError("OpenAI 응답을 확인할 수 없습니다. 설정 확인 또는 DEMO 전환이 필요합니다.") from None
 
 
@@ -41,18 +41,7 @@ async def plan(q):
 async def explain(result,article=False):
     # Use only server-calculated, aggregate numeric values.
     data={key:v for key,v in result.metrics.items() if isinstance(v,(float,int))}
-    return (await completion(Explanation,("한국어 데이터 기사 본문을 작성하세요." if article else "한국어로 간결하게 해석하세요.")+" 가상자료입니다. 숫자, 추세, 인과 추론 없이 의미와 한계만 쓰세요.",data)).text
-
-
-class PublicAdapter:
-    async def request(self,build_request,validate):
-        if not cfg.ts_api_base_url or not cfg.ts_api_service_key:
-            raise ValueError("공공데이터 인증 설정이 필요합니다.")
-        async with httpx.AsyncClient(base_url=cfg.ts_api_base_url,timeout=cfg.api_timeout_seconds) as client:
-            request=build_request(client,cfg.ts_api_service_key)
-            if request.url.host!=client.base_url.host:raise ValueError("승인되지 않은 호스트입니다.")
-            response=await client.send(request)
-            return validate(response.raise_for_status().json())
+    return (await completion(Explanation,("한국어 데이터 기사 본문을 작성하세요." if article else "한국어로 간결하게 해석하세요.")+(" 공공 통계의 공개값만 집계했습니다." if result.dataType=="PUBLIC" else " 가상자료입니다.")+" 숫자, 추세, 인과 추론 없이 의미와 한계만 쓰세요.",data)).text
 
 
 @asynccontextmanager

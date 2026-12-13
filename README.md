@@ -20,8 +20,9 @@ python -m uvicorn app.main:app --port 8000
 
 - 기본 DEMO는 키 없이 2026.08 가상 표본 69,744행을 서버 메모리에서 생성합니다. 통계 가중치는 10이며 합성 연구는 가중치를 사용하지 않습니다. 실제 개인 기록이나 공식 통계가 아닙니다.
 - .env.example을 .env로 복사해 FRONTEND_URL에 허용할 브라우저 출처를 설정합니다. 기본값은 http://localhost:5173입니다. .env와 data 디렉터리는 Git에서 제외합니다.
-- HYBRID는 APP_MODE=hybrid 및 OPENAI_API_KEY와 OPENAI_MODEL이 필요합니다. LIVE 데이터는 기관 명세와 승인 결과 매핑 전까지 차단됩니다. TS_MCP_URL, TS_MCP_TRANSPORT, TS_MCP_API_KEY와 TS_API_BASE_URL, TS_API_SERVICE_KEY는 서버에서만 설정합니다. 실제 외부 연동은 미검증입니다.
-- 단일 월 검증은 app/approved.py, 통계와 검정은 app/statistics.py와 app/engine.py, 외부 연결은 app/external.py에서 관리합니다. 승인 자료, 실제 키, 가상환경은 커밋하지 않습니다.
+- HYBRID는 APP_MODE=hybrid 및 OPENAI_API_KEY와 OPENAI_MODEL이 필요합니다.
+- LIVE는 APP_MODE=live, TS_MONTH, 공공데이터포털 키를 사용합니다. 서비스별 설정은 [.env.example](.env.example)과 [조회 예시](docs/API.md)를 확인하세요. LIVE_OPENAI=true로 설정하면 채팅에 OpenAI 해설을 추가합니다.
+- 공단 API 통신과 진위여부 처리는 app/public.py, 공개 통계 집계는 app/live.py에서 관리합니다. 인증키와 개인 조회 정보는 커밋하지 않습니다.
 
 ## 검증
 
