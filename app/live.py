@@ -43,7 +43,7 @@ async def pages(op, month, params):
     raise ServiceError("조회 범위를 줄여 주세요.")
 
 
-async def analyze(p):
+async def analyze(p, month=None):
     if p.metric not in METRICS or p.group not in GROUP:
         raise ValueError("LIVE 지원 지표는 " + ", ".join(METRICS))
     op, fields, unit = METRICS[p.metric]
@@ -60,7 +60,7 @@ async def analyze(p):
         params["stdgCtpvCd"] = next(iter(regions))
     if p.metric in ("속도위반","신호위반"):
         params["lwrgVltnTypeCd"] = "502" if p.metric=="속도위반" else "501"
-    month = settings.ts_month
+    month = month or settings.ts_month
     records = await pages(op,month,params)
     groups = defaultdict(list)
     selected = []

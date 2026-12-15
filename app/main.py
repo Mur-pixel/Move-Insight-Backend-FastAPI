@@ -4,7 +4,7 @@ from fastapi import FastAPI,APIRouter,Query,Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse,StreamingResponse
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel
+from pydantic import BaseModel,Field
 from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .models import Input,Plan,Question,Result
@@ -90,28 +90,39 @@ def status(request:Request)->dict[str,str]:
     return {"mode":request.state.mode,"error":external.status_error(request.state.mode)}
 
 
+Month = Annotated[str,Field(pattern=r"^20[0-9]{2}(0[1-9]|1[0-2])$")]
+
+
+class StatisticsQuery(Plan):
+    month:Month|None=None
+
+
+class FilterQuery(Input):
+    month:Month|None=None
+
+
 @api.get("/statistics/summary")
 @api.get("/statistics/regions")
 @api.get("/statistics/drivers")
-async def drivers(f:Annotated[Plan,Query()],request:Request)->Result:
-    return await statistic(f,request)
+async def drivers(f:Annotated[StatisticsQuery,Query()],request:Request)->Result:
+    return await statistic(Plan(**f.model_dump(exclude={"month"})),request,f.month)
 
 
-async def statistic(plan,request):
+async def statistic(plan,request,month=None):
     if request.state.mode=="live":
-        return await live.analyze(plan)
+        return await live.analyze(plan,month)
     return await run_in_threadpool(analyze,plan)
 
 
 @api.get("/statistics/accidents")
-async def accidents(f:Annotated[Input,Query()],request:Request)->Result:
-    return await statistic(Plan(**f.model_dump(),metric="인명사고 건수"),request)
+async def accidents(f:Annotated[FilterQuery,Query()],request:Request)->Result:
+    return await statistic(Plan(**f.model_dump(exclude={"month"}),metric="인명사고 건수"),request,f.month)
 
 
 @api.get("/statistics/violations")
-async def violations(f:Annotated[Input,Query()],request:Request)->Result:
+async def violations(f:Annotated[FilterQuery,Query()],request:Request)->Result:
     metric="위반 건수" if request.state.mode=="live" else "위반 경험자"
-    return await statistic(Plan(**f.model_dump(),metric=metric),request)
+    return await statistic(Plan(**f.model_dump(exclude={"month"}),metric=metric),request,f.month)
 
 
 @api.get("/ts/statistics/{operation}")

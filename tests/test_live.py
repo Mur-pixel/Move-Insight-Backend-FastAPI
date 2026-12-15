@@ -32,6 +32,17 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(self.client.post("chat",json={"question":"65세 이상 비율"}).json()["metrics"]["지표값"],"-")
         self.send.assert_awaited_once()
 
+    def test_statistics_month(self):
+        self.respond([dict(statsYm="202609",ctpvNm="서울",prctrCnt="12")])
+        for route in ("drivers","summary","regions","accidents","violations"):
+            path="statistics/"+route
+            self.assertEqual(self.client.get(path,params={"month":"202613"}).status_code,422)
+        self.send.assert_not_called()
+        result=self.client.get("statistics/drivers",params={"month":"202609","group":"지역"})
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual(result.json()["baseMonth"],"2026.09")
+        self.assertEqual(self.send.call_args.args[0].url.params["statsYm"],"202609")
+
     def test_synthetic(self):
         self.respond([dict.fromkeys(public.SYNTH_COLUMNS,"example")],crtrYm="202610")
         r=self.client.get("synthetic/preview").json()
